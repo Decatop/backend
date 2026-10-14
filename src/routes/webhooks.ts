@@ -62,7 +62,7 @@ router.post(
     let inboundUrl: string | null = null;
     if (body.isInbound) {
       const uniqueId = crypto.randomBytes(16).toString('hex');
-      inboundUrl = `/api/public/webhook/inbound/${uniqueId}`;
+      inboundUrl = `/api/public/webhook/article/inbound/${uniqueId}`;
     }
 
     const inserted = await sql`

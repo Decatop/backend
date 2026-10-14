@@ -53,8 +53,14 @@ async function verifyWebhookRequest(req: Request): Promise<{ valid: boolean; err
     return { valid: false, error: 'Invalid or expired timestamp' };
   }
 
-  // Get the inbound URL path from the request
-  const inboundPath = req.path; // e.g., /api/public/webhook/inbound/abc123
+  // Get the inbound URL path from the request params
+  // Route is /api/public/webhook/article/inbound/:inboundId
+  // The full inbound_url in DB is /api/public/webhook/article/inbound/{inboundId}
+  const inboundId = req.params.inboundId;
+  if (!inboundId) {
+    return { valid: false, error: 'Missing inbound ID' };
+  }
+  const inboundPath = `/api/public/webhook/article/inbound/${inboundId}`;
   const webhook = await getWebhookByInboundUrl(inboundPath);
   
   if (!webhook) {
@@ -84,9 +90,9 @@ async function setArticleCategories(articleId: string, categoryIds: string[]) {
   }
 }
 
-// POST /api/public/webhook/article - Create or update article from external system
+// POST /api/public/webhook/article/inbound/:inboundId - Create or update article from external system
 router.post(
-  '/article',
+  '/article/inbound/:inboundId',
   wrap(async (req, res) => {
     const verification = await verifyWebhookRequest(req);
     if (!verification.valid) {
