@@ -83,15 +83,25 @@ const optionalEmail = z.preprocess(
 );
 
 export const billingLineItemSchema = z.object({
+  productId: z.string().trim().min(1).max(200).nullable().optional().default(null),
   description: z.string().trim().min(1).max(240),
   quantity: z.coerce.number().positive().max(1_000_000),
   unit: z.string().trim().min(1).max(40),
   unitPrice: z.coerce.number().min(0).max(1_000_000_000).multipleOf(0.01),
 });
 
+export const billingCustomerSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  email: optionalEmail,
+  phone: optionalProductText(60),
+  taxId: z.string().trim().max(100).optional().default(''),
+  address: z.string().trim().max(1000).optional().default(''),
+});
+
 export const billingDocumentSchema = z
   .object({
     documentType: z.enum(['invoice', 'quotation']),
+    customerId: z.string().uuid().nullable().optional().default(null),
     clientName: z.string().trim().min(1).max(200),
     clientEmail: optionalEmail,
     clientPhone: optionalProductText(60),

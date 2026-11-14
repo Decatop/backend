@@ -10,6 +10,7 @@ import { mapProductRecord } from '../lib/products';
 import {
   calculateBillingTotals,
   createCompanySnapshot,
+  mapBillingCustomer,
   mapBillingDocument,
   mapBillingPayment,
   mapBillingSettings,
@@ -18,6 +19,7 @@ import { HttpError } from '../middleware/error';
 import {
   articleSchema,
   productSchema,
+  billingCustomerSchema,
   billingDocumentSchema,
   billingSettingsSchema,
   billingPaymentSchema,
@@ -40,6 +42,16 @@ const wrap =
   (fn: (req: AuthedRequest, res: Response) => Promise<void>) =>
   (req: AuthedRequest, res: Response, next: NextFunction) =>
     fn(req, res).catch(next);
+
+async function assertBillingCustomerExists(customerId: string | null): Promise<void> {
+  if (!customerId) return;
+  const rows = await sql`
+    SELECT id FROM public.billing_customers
+    WHERE id = ${customerId}
+    LIMIT 1
+  `;
+  if (!rows.length) throw new HttpError(400, 'The selected customer no longer exists. Choose another customer.');
+}
 
 // ---------------------------------------------------------------------
 // Media (Cloudinary)
@@ -421,6 +433,47 @@ router.delete(
 // Invoices and quotations
 // ---------------------------------------------------------------------
 router.get(
+  '/billing-customers',
+  wrap(async (_req, res) => {
+    const rows = await sql`
+      SELECT * FROM public.billing_customers
+      ORDER BY lower(name) ASC, created_at DESC
+      LIMIT 500
+    `;
+    res.json(rows.map(mapBillingCustomer));
+  }),
+);
+
+router.post(
+  '/billing-customers',
+  wrap(async (req, res) => {
+    const body = billingCustomerSchema.parse(req.body);
+    const inserted = await sql`
+      INSERT INTO public.billing_customers (name, email, phone, tax_id, address)
+      VALUES (${body.name}, ${body.email ?? null}, ${body.phone ?? null}, ${body.taxId}, ${body.address})
+      ON CONFLICT DO NOTHING
+      RETURNING *
+    `;
+    if (inserted.length) {
+      res.status(201).json(mapBillingCustomer(inserted[0]));
+      return;
+    }
+
+    const existing = await sql`
+      SELECT * FROM public.billing_customers
+      WHERE lower(trim(name)) = lower(trim(${body.name}))
+        AND coalesce(lower(trim(email)), '') = coalesce(lower(trim(${body.email ?? null})), '')
+        AND coalesce(trim(phone), '') = coalesce(trim(${body.phone ?? null}), '')
+      LIMIT 1
+    `;
+    if (!existing.length) {
+      throw new HttpError(409, 'This customer could not be added because their details conflict with an existing record.');
+    }
+    res.json(mapBillingCustomer(existing[0]));
+  }),
+);
+
+router.get(
   '/billing-settings',
   wrap(async (_req, res) => {
     const rows = await sql`SELECT * FROM public.billing_settings WHERE id = 1 LIMIT 1`;
@@ -489,6 +542,7 @@ router.post(
   '/billing-documents',
   wrap(async (req, res) => {
     const body = billingDocumentSchema.parse(req.body);
+    await assertBillingCustomerExists(body.customerId);
     const totals = calculateBillingTotals(
       body.lineItems,
       body.discountType,
@@ -515,12 +569,13 @@ router.post(
     ).padStart(6, '0')}`;
     const inserted = await sql`
       INSERT INTO public.billing_documents (
-        document_type, document_number, status, client_name, client_email, client_phone,
+        document_type, document_number, status, customer_id, client_name, client_email, client_phone,
         client_tax_id, client_reference, client_address, issue_date, due_date, valid_until, currency, line_items, subtotal,
         discount_type, discount_value, discount_amount, shipping_amount, tax_label, tax_rate,
         tax_amount, total_amount, company_snapshot, company_tax_id, payment_instructions, notes, terms
       ) VALUES (
-        ${body.documentType}, ${documentNumber}, 'draft', ${body.clientName},
+        ${body.documentType}, ${documentNumber}, 'draft', ${body.customerId},
+        ${body.clientName},
         ${body.clientEmail ?? null}, ${body.clientPhone ?? null}, ${body.clientTaxId}, ${body.clientReference},
         ${body.clientAddress},
         ${body.issueDate}, ${body.dueDate ?? null}, ${body.validUntil ?? null}, 'NGN',
@@ -539,6 +594,7 @@ router.put(
   '/billing-documents/:id',
   wrap(async (req, res) => {
     const body = billingDocumentSchema.parse(req.body);
+    await assertBillingCustomerExists(body.customerId);
     const existingRows = await sql`
       SELECT document_type, status FROM public.billing_documents
       WHERE id = ${req.params.id}
@@ -571,6 +627,7 @@ router.put(
     ]);
     const updated = await sql`
       UPDATE public.billing_documents SET
+        customer_id = ${body.customerId},
         client_name = ${body.clientName},
         client_email = ${body.clientEmail ?? null},
         client_phone = ${body.clientPhone ?? null},
@@ -678,13 +735,13 @@ router.post(
       ),
       invoice AS (
         INSERT INTO public.billing_documents (
-          document_type, document_number, status, client_name, client_email, client_phone,
+          document_type, document_number, status, customer_id, client_name, client_email, client_phone,
           client_tax_id, client_reference, client_address, issue_date, due_date, valid_until, currency, line_items, subtotal,
           discount_type, discount_value, discount_amount, shipping_amount, tax_label, tax_rate,
           tax_amount, total_amount, company_snapshot, company_tax_id, payment_instructions, notes, terms
         )
         SELECT
-          'invoice', ${documentNumber}, 'draft', client_name, client_email, client_phone,
+          'invoice', ${documentNumber}, 'draft', customer_id, client_name, client_email, client_phone,
           client_tax_id, client_reference, client_address, CURRENT_DATE, CURRENT_DATE + ${defaultDueDays}, NULL, currency,
           line_items, subtotal, discount_type, discount_value, discount_amount, shipping_amount,
           tax_label, tax_rate, tax_amount, total_amount, company_snapshot, company_tax_id,

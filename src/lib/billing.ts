@@ -17,6 +17,7 @@ export type BillingDocumentStatus =
   | 'converted';
 
 export interface BillingLineItemInput {
+  productId?: string | null;
   description: string;
   quantity: number;
   unit: string;
@@ -55,12 +56,24 @@ export interface BillingPayment {
   createdAt: string;
 }
 
+export interface BillingCustomer {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  taxId: string;
+  address: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface BillingDocument {
   id: string;
   documentType: BillingDocumentType;
   documentNumber: string;
   convertedTo: string | null;
   status: BillingDocumentStatus;
+  customerId: string | null;
   clientName: string;
   clientEmail: string | null;
   clientPhone: string | null;
@@ -217,6 +230,19 @@ export function mapBillingPayment(row: Record<string, unknown>): BillingPayment 
   };
 }
 
+export function mapBillingCustomer(row: Record<string, unknown>): BillingCustomer {
+  return {
+    id: String(row.id),
+    name: text(row.name),
+    email: typeof row.email === 'string' ? row.email : null,
+    phone: typeof row.phone === 'string' ? row.phone : null,
+    taxId: text(row.tax_id),
+    address: text(row.address),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
+}
+
 export function mapBillingDocument(
   row: Record<string, unknown>,
   payments: BillingPayment[] = [],
@@ -254,6 +280,7 @@ export function mapBillingDocument(
     documentNumber: text(row.document_number),
     convertedTo: typeof row.converted_to === 'string' ? row.converted_to : null,
     status,
+    customerId: typeof row.customer_id === 'string' ? row.customer_id : null,
     clientName: text(row.client_name),
     clientEmail: typeof row.client_email === 'string' ? row.client_email : null,
     clientPhone: typeof row.client_phone === 'string' ? row.client_phone : null,
@@ -265,6 +292,7 @@ export function mapBillingDocument(
     validUntil,
     currency: 'NGN',
     lineItems: jsonArray(row.line_items).map((item) => ({
+      productId: typeof item.productId === 'string' ? item.productId : null,
       description: text(item.description),
       quantity: amount(item.quantity, 'line quantity'),
       unit: text(item.unit),
