@@ -1,5 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { sql } from '../lib/db';
+import { mapProductRecord, publicProduct } from '../lib/products';
 
 const router = Router();
 
@@ -57,6 +58,18 @@ router.get(
       ORDER BY name ASC
     `;
     res.json(rows);
+  }),
+);
+
+router.get(
+  '/products',
+  wrap(async (_req, res) => {
+    const rows = await sql`
+      SELECT * FROM public.products
+      WHERE active = true
+      ORDER BY featured DESC, sort_order ASC, name ASC
+    `;
+    res.json(rows.map((row) => publicProduct(mapProductRecord(row))));
   }),
 );
 

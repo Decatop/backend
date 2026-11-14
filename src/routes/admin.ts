@@ -6,8 +6,22 @@ import { slugify, estimateReadingMinutes } from '../lib/slug';
 import { sanitizeRichText } from '../lib/sanitize';
 import { mediaLimiter } from '../middleware/rateLimit';
 import { triggerWebhooks } from '../lib/webhook';
+import { mapProductRecord } from '../lib/products';
+import {
+  calculateBillingTotals,
+  createCompanySnapshot,
+  mapBillingDocument,
+  mapBillingPayment,
+  mapBillingSettings,
+} from '../lib/billing';
+import { HttpError } from '../middleware/error';
 import {
   articleSchema,
+  productSchema,
+  billingDocumentSchema,
+  billingSettingsSchema,
+  billingPaymentSchema,
+  billingStatusSchema,
   heroSchema,
   siteSettingsSchema,
   carouselSchema,
@@ -247,6 +261,535 @@ router.delete(
     await triggerWebhooks('article.deleted' as any, deletedArticle);
 
     res.json({ ok: true });
+  }),
+);
+
+// ---------------------------------------------------------------------
+// Products
+// ---------------------------------------------------------------------
+router.get(
+  '/products',
+  wrap(async (_req, res) => {
+    const rows = await sql`
+      SELECT * FROM public.products
+      ORDER BY sort_order ASC, name ASC
+    `;
+    res.json(rows.map(mapProductRecord));
+  }),
+);
+
+router.get(
+  '/products/:id',
+  wrap(async (req, res) => {
+    const rows = await sql`
+      SELECT * FROM public.products
+      WHERE id = ${req.params.id}
+      LIMIT 1
+    `;
+    if (!rows.length) {
+      res.status(404).json({ error: 'Product not found' });
+      return;
+    }
+    res.json(mapProductRecord(rows[0]));
+  }),
+);
+
+router.post(
+  '/products',
+  wrap(async (req, res) => {
+    const body = productSchema.parse(req.body);
+    const id = slugify(`${body.name}-${body.size}`);
+    if (!id) {
+      res.status(400).json({ error: 'Product name and size must create a valid product ID.' });
+      return;
+    }
+
+    const inserted = await sql`
+      INSERT INTO public.products (
+        id, name, size, width_m, length_m, kind, price, unit_name, material, origin,
+        thickness_mm, guide, image_url, image_public_id, image_alt, description,
+        active, featured, sort_order
+      ) VALUES (
+        ${id}, ${body.name}, ${body.size}, ${body.width}, ${body.length}, ${body.kind},
+        ${body.price ?? null}, ${body.unitName}, ${body.material ?? null}, ${body.origin ?? null},
+        ${body.thicknessMm ?? null}, ${body.guide ?? null}, ${body.imageUrl ?? null},
+        ${body.imagePublicId ?? null}, ${body.imageAlt}, ${body.description},
+        ${body.active}, ${body.featured}, ${body.sortOrder}
+      )
+      ON CONFLICT (id) DO NOTHING
+      RETURNING *
+    `;
+
+    if (!inserted.length) {
+      res.status(409).json({ error: 'A product with this name and size already exists.' });
+      return;
+    }
+
+    res.status(201).json(mapProductRecord(inserted[0]));
+  }),
+);
+
+router.put(
+  '/products/:id',
+  wrap(async (req, res) => {
+    const body = productSchema.parse(req.body);
+    const existingRows = await sql`
+      SELECT active FROM public.products
+      WHERE id = ${req.params.id}
+      LIMIT 1
+    `;
+    if (!existingRows.length) {
+      res.status(404).json({ error: 'Product not found' });
+      return;
+    }
+
+    if (existingRows[0].active && !body.active) {
+      const activeRows = await sql`
+        SELECT count(*)::int AS count FROM public.products
+        WHERE active = true AND id <> ${req.params.id}
+      `;
+      if (Number(activeRows[0]?.count ?? 0) === 0) {
+        res.status(409).json({ error: 'At least one product must remain active in the public catalog.' });
+        return;
+      }
+    }
+
+    const updated = await sql`
+      UPDATE public.products SET
+        name = ${body.name},
+        size = ${body.size},
+        width_m = ${body.width},
+        length_m = ${body.length},
+        kind = ${body.kind},
+        price = ${body.price ?? null},
+        unit_name = ${body.unitName},
+        material = ${body.material ?? null},
+        origin = ${body.origin ?? null},
+        thickness_mm = ${body.thicknessMm ?? null},
+        guide = ${body.guide ?? null},
+        image_url = ${body.imageUrl ?? null},
+        image_public_id = ${body.imagePublicId ?? null},
+        image_alt = ${body.imageAlt},
+        description = ${body.description},
+        active = ${body.active},
+        featured = ${body.featured},
+        sort_order = ${body.sortOrder}
+      WHERE id = ${req.params.id}
+      RETURNING *
+    `;
+
+    if (!updated.length) {
+      res.status(404).json({ error: 'Product not found' });
+      return;
+    }
+    res.json(mapProductRecord(updated[0]));
+  }),
+);
+
+router.delete(
+  '/products/:id',
+  wrap(async (req, res) => {
+    const existingRows = await sql`
+      SELECT active, image_public_id FROM public.products
+      WHERE id = ${req.params.id}
+      LIMIT 1
+    `;
+    const existing = existingRows[0];
+    if (!existing) {
+      res.status(404).json({ error: 'Product not found' });
+      return;
+    }
+
+    if (existing.active) {
+      const activeRows = await sql`
+        SELECT count(*)::int AS count FROM public.products
+        WHERE active = true AND id <> ${req.params.id}
+      `;
+      if (Number(activeRows[0]?.count ?? 0) === 0) {
+        res.status(409).json({ error: 'At least one product must remain active in the public catalog.' });
+        return;
+      }
+    }
+
+    if (existing.image_public_id) await destroyAsset(String(existing.image_public_id));
+    await sql`DELETE FROM public.products WHERE id = ${req.params.id}`;
+    res.json({ ok: true });
+  }),
+);
+
+// ---------------------------------------------------------------------
+// Invoices and quotations
+// ---------------------------------------------------------------------
+router.get(
+  '/billing-settings',
+  wrap(async (_req, res) => {
+    const rows = await sql`SELECT * FROM public.billing_settings WHERE id = 1 LIMIT 1`;
+    res.json(mapBillingSettings(rows[0]));
+  }),
+);
+
+router.put(
+  '/billing-settings',
+  wrap(async (req, res) => {
+    const body = billingSettingsSchema.parse(req.body);
+    const rows = await sql`
+      UPDATE public.billing_settings SET
+        tax_identifier = ${body.taxIdentifier},
+        default_tax_rate = ${body.defaultTaxRate},
+        default_due_days = ${body.defaultDueDays},
+        default_quote_validity_days = ${body.defaultQuoteValidityDays},
+        payment_instructions = ${body.paymentInstructions},
+        default_terms = ${body.defaultTerms}
+      WHERE id = 1
+      RETURNING *
+    `;
+    if (!rows.length) throw new HttpError(500, 'Invoice settings are not initialized.');
+    res.json(mapBillingSettings(rows[0]));
+  }),
+);
+
+router.get(
+  '/billing-documents',
+  wrap(async (req, res) => {
+    const type = typeof req.query.type === 'string' ? req.query.type : null;
+    if (type !== null && type !== 'invoice' && type !== 'quotation') {
+      throw new HttpError(400, 'Document type must be invoice or quotation.');
+    }
+
+    const rows = await sql`
+      SELECT * FROM public.billing_documents
+      WHERE (${type}::text IS NULL OR document_type = ${type})
+      ORDER BY issue_date DESC, created_at DESC
+      LIMIT 500
+    `;
+    res.json(rows.map((row) => mapBillingDocument(row)));
+  }),
+);
+
+router.get(
+  '/billing-documents/:id',
+  wrap(async (req, res) => {
+    const rows = await sql`
+      SELECT * FROM public.billing_documents
+      WHERE id = ${req.params.id}
+      LIMIT 1
+    `;
+    if (!rows.length) throw new HttpError(404, 'Invoice or quotation not found.');
+
+    const paymentRows = await sql`
+      SELECT * FROM public.billing_payments
+      WHERE document_id = ${req.params.id}
+      ORDER BY payment_date ASC, created_at ASC
+    `;
+    res.json(mapBillingDocument(rows[0], paymentRows.map(mapBillingPayment)));
+  }),
+);
+
+router.post(
+  '/billing-documents',
+  wrap(async (req, res) => {
+    const body = billingDocumentSchema.parse(req.body);
+    const totals = calculateBillingTotals(
+      body.lineItems,
+      body.discountType,
+      body.discountValue,
+      body.shippingAmount,
+      body.taxRate,
+    );
+    const [companyRows, billingRows, sequenceRows] = await Promise.all([
+      sql`
+        SELECT business_name, logo_url, phone, whatsapp, email, address, city, state, country
+        FROM public.site_settings
+        WHERE id = 1
+        LIMIT 1
+      `,
+      sql`SELECT tax_identifier FROM public.billing_settings WHERE id = 1 LIMIT 1`,
+      sql`SELECT nextval('public.billing_document_number_seq') AS sequence`,
+    ]);
+
+    const company = createCompanySnapshot(companyRows[0]);
+    const taxIdentifier = String(billingRows[0]?.tax_identifier ?? '');
+    const numberPrefix = body.documentType === 'invoice' ? 'INV' : 'QUO';
+    const documentNumber = `${numberPrefix}-${body.issueDate.slice(0, 4)}-${String(
+      sequenceRows[0].sequence,
+    ).padStart(6, '0')}`;
+    const inserted = await sql`
+      INSERT INTO public.billing_documents (
+        document_type, document_number, status, client_name, client_email, client_phone,
+        client_tax_id, client_reference, client_address, issue_date, due_date, valid_until, currency, line_items, subtotal,
+        discount_type, discount_value, discount_amount, shipping_amount, tax_label, tax_rate,
+        tax_amount, total_amount, company_snapshot, company_tax_id, payment_instructions, notes, terms
+      ) VALUES (
+        ${body.documentType}, ${documentNumber}, 'draft', ${body.clientName},
+        ${body.clientEmail ?? null}, ${body.clientPhone ?? null}, ${body.clientTaxId}, ${body.clientReference},
+        ${body.clientAddress},
+        ${body.issueDate}, ${body.dueDate ?? null}, ${body.validUntil ?? null}, 'NGN',
+        ${JSON.stringify(totals.lineItems)}::jsonb, ${totals.subtotal}, ${body.discountType},
+        ${body.discountValue}, ${totals.discountAmount}, ${totals.shippingAmount}, ${body.taxLabel},
+        ${body.taxRate}, ${totals.taxAmount}, ${totals.totalAmount}, ${JSON.stringify(company)}::jsonb,
+        ${taxIdentifier}, ${body.paymentInstructions}, ${body.notes}, ${body.terms}
+      )
+      RETURNING *
+    `;
+    res.status(201).json(mapBillingDocument(inserted[0]));
+  }),
+);
+
+router.put(
+  '/billing-documents/:id',
+  wrap(async (req, res) => {
+    const body = billingDocumentSchema.parse(req.body);
+    const existingRows = await sql`
+      SELECT document_type, status FROM public.billing_documents
+      WHERE id = ${req.params.id}
+      LIMIT 1
+    `;
+    const existing = existingRows[0];
+    if (!existing) throw new HttpError(404, 'Invoice or quotation not found.');
+    if (existing.status !== 'draft') {
+      throw new HttpError(409, 'Only draft invoices and quotations can be edited.');
+    }
+    if (existing.document_type !== body.documentType) {
+      throw new HttpError(400, 'A saved document cannot change between invoice and quotation.');
+    }
+
+    const totals = calculateBillingTotals(
+      body.lineItems,
+      body.discountType,
+      body.discountValue,
+      body.shippingAmount,
+      body.taxRate,
+    );
+    const [companyRows, billingRows] = await Promise.all([
+      sql`
+        SELECT business_name, logo_url, phone, whatsapp, email, address, city, state, country
+        FROM public.site_settings
+        WHERE id = 1
+        LIMIT 1
+      `,
+      sql`SELECT tax_identifier FROM public.billing_settings WHERE id = 1 LIMIT 1`,
+    ]);
+    const updated = await sql`
+      UPDATE public.billing_documents SET
+        client_name = ${body.clientName},
+        client_email = ${body.clientEmail ?? null},
+        client_phone = ${body.clientPhone ?? null},
+        client_tax_id = ${body.clientTaxId},
+        client_reference = ${body.clientReference},
+        client_address = ${body.clientAddress},
+        issue_date = ${body.issueDate},
+        due_date = ${body.dueDate ?? null},
+        valid_until = ${body.validUntil ?? null},
+        line_items = ${JSON.stringify(totals.lineItems)}::jsonb,
+        subtotal = ${totals.subtotal},
+        discount_type = ${body.discountType},
+        discount_value = ${body.discountValue},
+        discount_amount = ${totals.discountAmount},
+        shipping_amount = ${totals.shippingAmount},
+        tax_label = ${body.taxLabel},
+        tax_rate = ${body.taxRate},
+        tax_amount = ${totals.taxAmount},
+        total_amount = ${totals.totalAmount},
+        company_snapshot = ${JSON.stringify(createCompanySnapshot(companyRows[0]))}::jsonb,
+        company_tax_id = ${String(billingRows[0]?.tax_identifier ?? '')},
+        payment_instructions = ${body.paymentInstructions},
+        notes = ${body.notes},
+        terms = ${body.terms}
+      WHERE id = ${req.params.id} AND status = 'draft'
+      RETURNING *
+    `;
+    if (!updated.length) throw new HttpError(409, 'This document is no longer a draft.');
+    res.json(mapBillingDocument(updated[0]));
+  }),
+);
+
+router.delete(
+  '/billing-documents/:id',
+  wrap(async (req, res) => {
+    const deleted = await sql`
+      DELETE FROM public.billing_documents
+      WHERE id = ${req.params.id} AND status = 'draft' AND amount_paid = 0
+      RETURNING id
+    `;
+    if (!deleted.length) {
+      const existing = await sql`
+        SELECT id FROM public.billing_documents
+        WHERE id = ${req.params.id}
+        LIMIT 1
+      `;
+      if (!existing.length) throw new HttpError(404, 'Invoice or quotation not found.');
+      throw new HttpError(409, 'Only unpaid draft documents can be deleted.');
+    }
+    res.json({ ok: true });
+  }),
+);
+
+router.post(
+  '/billing-documents/:id/issue',
+  wrap(async (req, res) => {
+    const issued = await sql`
+      UPDATE public.billing_documents SET
+        status = CASE
+          WHEN document_type = 'invoice' AND total_amount = 0 THEN 'paid'
+          ELSE 'sent'
+        END
+      WHERE id = ${req.params.id}
+        AND status = 'draft'
+        AND (document_type <> 'quotation' OR valid_until >= CURRENT_DATE)
+      RETURNING *
+    `;
+    if (!issued.length) {
+      const existing = await sql`
+        SELECT id, document_type, valid_until < CURRENT_DATE AS quotation_expired
+        FROM public.billing_documents WHERE id = ${req.params.id} LIMIT 1
+      `;
+      if (!existing.length) throw new HttpError(404, 'Invoice or quotation not found.');
+      if (existing[0].document_type === 'quotation' && existing[0].quotation_expired === true) {
+        throw new HttpError(409, 'This quotation has expired. Update its validity date or create a new quotation.');
+      }
+      throw new HttpError(409, 'Only draft documents can be issued.');
+    }
+    res.json(mapBillingDocument(issued[0]));
+  }),
+);
+
+router.post(
+  '/billing-documents/:id/convert-to-invoice',
+  wrap(async (req, res) => {
+    const [clockRows, settingsRows] = await Promise.all([
+      sql`
+        SELECT CURRENT_DATE::text AS today,
+          nextval('public.billing_document_number_seq') AS sequence
+      `,
+      sql`SELECT default_due_days FROM public.billing_settings WHERE id = 1 LIMIT 1`,
+    ]);
+    const today = String(clockRows[0].today);
+    const sequence = String(clockRows[0].sequence).padStart(6, '0');
+    const documentNumber = `INV-${today.slice(0, 4)}-${sequence}`;
+    const defaultDueDays = Number(settingsRows[0]?.default_due_days ?? 14);
+
+    const converted = await sql`
+      WITH source AS (
+        SELECT * FROM public.billing_documents
+        WHERE id = ${req.params.id}
+          AND document_type = 'quotation'
+          AND status = 'accepted'
+        FOR UPDATE
+      ),
+      invoice AS (
+        INSERT INTO public.billing_documents (
+          document_type, document_number, status, client_name, client_email, client_phone,
+          client_tax_id, client_reference, client_address, issue_date, due_date, valid_until, currency, line_items, subtotal,
+          discount_type, discount_value, discount_amount, shipping_amount, tax_label, tax_rate,
+          tax_amount, total_amount, company_snapshot, company_tax_id, payment_instructions, notes, terms
+        )
+        SELECT
+          'invoice', ${documentNumber}, 'draft', client_name, client_email, client_phone,
+          client_tax_id, client_reference, client_address, CURRENT_DATE, CURRENT_DATE + ${defaultDueDays}, NULL, currency,
+          line_items, subtotal, discount_type, discount_value, discount_amount, shipping_amount,
+          tax_label, tax_rate, tax_amount, total_amount, company_snapshot, company_tax_id,
+          payment_instructions, notes, terms
+        FROM source
+        RETURNING *
+      ),
+      marked AS (
+        UPDATE public.billing_documents AS quotation
+        SET status = 'converted', converted_to = invoice.id
+        FROM invoice
+        WHERE quotation.id = ${req.params.id}
+          AND quotation.status = 'accepted'
+        RETURNING quotation.id
+      )
+      SELECT invoice.*
+      FROM invoice
+      INNER JOIN marked ON true
+    `;
+
+    if (!converted.length) {
+      const existing = await sql`
+        SELECT id FROM public.billing_documents WHERE id = ${req.params.id} LIMIT 1
+      `;
+      if (!existing.length) throw new HttpError(404, 'Quotation not found.');
+      throw new HttpError(409, 'Only accepted quotations can be converted to an invoice.');
+    }
+    res.status(201).json(mapBillingDocument(converted[0]));
+  }),
+);
+
+router.post(
+  '/billing-documents/:id/status',
+  wrap(async (req, res) => {
+    const { status } = billingStatusSchema.parse(req.body);
+    const updated =
+      status === 'void'
+        ? await sql`
+            UPDATE public.billing_documents SET status = 'void'
+            WHERE id = ${req.params.id}
+              AND document_type = 'invoice'
+              AND status IN ('draft', 'sent')
+              AND amount_paid = 0
+            RETURNING *
+          `
+        : await sql`
+            UPDATE public.billing_documents SET status = ${status}
+            WHERE id = ${req.params.id}
+              AND document_type = 'quotation'
+              AND status = 'sent'
+              AND (${status} <> 'accepted' OR valid_until >= CURRENT_DATE)
+            RETURNING *
+          `;
+
+    if (!updated.length) {
+      const existing = await sql`
+        SELECT id FROM public.billing_documents WHERE id = ${req.params.id} LIMIT 1
+      `;
+      if (!existing.length) throw new HttpError(404, 'Invoice or quotation not found.');
+      throw new HttpError(409, 'This status change is not allowed for the document.');
+    }
+    res.json(mapBillingDocument(updated[0]));
+  }),
+);
+
+router.post(
+  '/billing-documents/:id/payments',
+  wrap(async (req, res) => {
+    const body = billingPaymentSchema.parse(req.body);
+    const inserted = await sql`
+      WITH updated AS (
+        UPDATE public.billing_documents SET
+          amount_paid = amount_paid + ${body.amount},
+          status = CASE
+            WHEN amount_paid + ${body.amount} >= total_amount THEN 'paid'
+            ELSE 'partially_paid'
+          END
+        WHERE id = ${req.params.id}
+          AND document_type = 'invoice'
+          AND status IN ('sent', 'partially_paid')
+          AND amount_paid + ${body.amount} <= total_amount
+        RETURNING id
+      )
+      INSERT INTO public.billing_payments (
+        document_id, amount, payment_date, method, reference, note
+      )
+      SELECT id, ${body.amount}, ${body.paymentDate}, ${body.method}, ${body.reference}, ${body.note}
+      FROM updated
+      RETURNING *
+    `;
+
+    if (!inserted.length) {
+      const existing = await sql`
+        SELECT document_type, status, total_amount, amount_paid
+        FROM public.billing_documents
+        WHERE id = ${req.params.id}
+        LIMIT 1
+      `;
+      if (!existing.length) throw new HttpError(404, 'Invoice not found.');
+      if (existing[0].document_type !== 'invoice' || !['sent', 'partially_paid'].includes(String(existing[0].status))) {
+        throw new HttpError(409, 'Payments can only be recorded on issued, unpaid invoices.');
+      }
+      throw new HttpError(409, 'Payment exceeds the invoice balance.');
+    }
+    res.status(201).json(mapBillingPayment(inserted[0]));
   }),
 );
 

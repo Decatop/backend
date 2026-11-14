@@ -21,6 +21,12 @@ const optionalNumber = z.preprocess((val) => {
   return isNaN(num) ? val : num;
 }, z.number().nullable().optional());
 
+const optionalProductText = (max: number) =>
+  z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? null : val),
+    z.string().max(max).nullable().optional(),
+  );
+
 export const articleSchema = z.object({
   title: z.string().min(1).max(200),
   slug: z.string().max(80).optional(),
@@ -35,6 +41,141 @@ export const articleSchema = z.object({
   featured: z.boolean().optional().default(false),
   author: z.string().max(120).optional(),
   category_ids: z.array(z.string().uuid()).optional().default([]),
+});
+
+export const productSchema = z.object({
+  name: z.string().trim().min(1).max(160),
+  size: z.string().trim().min(1).max(100),
+  width: z.coerce.number().positive().max(1000),
+  length: z.coerce.number().positive().max(1000),
+  kind: z.enum(['sheet', 'strip', 'roll']),
+  price: optionalNumber.refine((value) => value === undefined || value === null || value >= 0),
+  unitName: z.string().trim().min(1).max(40),
+  material: optionalProductText(100),
+  origin: optionalProductText(100),
+  thicknessMm: optionalNumber.refine((value) => value === undefined || value === null || value > 0),
+  guide: optionalUrl,
+  imageUrl: optionalUrl,
+  imagePublicId: optionalString,
+  imageAlt: z.string().max(200).optional().default(''),
+  description: z.string().max(500).optional().default(''),
+  active: z.boolean().optional().default(true),
+  featured: z.boolean().optional().default(false),
+  sortOrder: z.coerce.number().int().min(0).optional().default(0),
+});
+
+const dateOnly = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a valid YYYY-MM-DD date.')
+  .refine((value) => {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  }, 'Use a valid calendar date.');
+
+const optionalDate = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+  dateOnly.nullable().optional(),
+);
+
+const optionalEmail = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+  z.string().trim().email().max(200).nullable().optional(),
+);
+
+export const billingLineItemSchema = z.object({
+  description: z.string().trim().min(1).max(240),
+  quantity: z.coerce.number().positive().max(1_000_000),
+  unit: z.string().trim().min(1).max(40),
+  unitPrice: z.coerce.number().min(0).max(1_000_000_000).multipleOf(0.01),
+});
+
+export const billingDocumentSchema = z
+  .object({
+    documentType: z.enum(['invoice', 'quotation']),
+    clientName: z.string().trim().min(1).max(200),
+    clientEmail: optionalEmail,
+    clientPhone: optionalProductText(60),
+    clientTaxId: z.string().max(100).optional().default(''),
+    clientReference: z.string().max(120).optional().default(''),
+    clientAddress: z.string().max(1000).optional().default(''),
+    issueDate: dateOnly,
+    dueDate: optionalDate,
+    validUntil: optionalDate,
+    lineItems: z.array(billingLineItemSchema).min(1).max(100),
+    discountType: z.enum(['fixed', 'percent']).optional().default('fixed'),
+    discountValue: z.coerce.number().min(0).max(1_000_000_000).multipleOf(0.01).optional().default(0),
+    shippingAmount: z.coerce.number().min(0).max(1_000_000_000).multipleOf(0.01).optional().default(0),
+    taxLabel: z.string().trim().min(1).max(40).optional().default('VAT'),
+    taxRate: z.coerce.number().min(0).max(100).multipleOf(0.01).optional().default(0),
+    paymentInstructions: z.string().max(3000).optional().default(''),
+    notes: z.string().max(2000).optional().default(''),
+    terms: z.string().max(3000).optional().default(''),
+  })
+  .superRefine((document, context) => {
+    if (document.discountType === 'percent' && document.discountValue > 100) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['discountValue'],
+        message: 'A percentage discount cannot exceed 100%.',
+      });
+    }
+
+    if (document.documentType === 'quotation' && !document.validUntil) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['validUntil'],
+        message: 'A quotation must include a valid-until date.',
+      });
+    }
+
+    if (document.documentType === 'invoice' && document.validUntil) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['validUntil'],
+        message: 'Invoices use a due date rather than a quotation validity date.',
+      });
+    }
+
+    if (document.dueDate && document.dueDate < document.issueDate) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['dueDate'],
+        message: 'The due date cannot be before the issue date.',
+      });
+    }
+
+    if (document.validUntil && document.validUntil < document.issueDate) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['validUntil'],
+        message: 'The validity date cannot be before the issue date.',
+      });
+    }
+  });
+
+export const billingSettingsSchema = z.object({
+  taxIdentifier: z.string().max(100).optional().default(''),
+  defaultTaxRate: z.coerce.number().min(0).max(100).multipleOf(0.01),
+  defaultDueDays: z.coerce.number().int().min(0).max(365),
+  defaultQuoteValidityDays: z.coerce.number().int().min(1).max(365),
+  paymentInstructions: z.string().max(3000).optional().default(''),
+  defaultTerms: z.string().max(3000).optional().default(''),
+});
+
+export const billingPaymentSchema = z.object({
+  amount: z.coerce.number().positive().max(1_000_000_000).multipleOf(0.01),
+  paymentDate: dateOnly,
+  method: z.string().trim().min(1).max(40),
+  reference: z.string().max(120).optional().default(''),
+  note: z.string().max(500).optional().default(''),
+});
+
+export const billingStatusSchema = z.object({
+  status: z.enum(['sent', 'accepted', 'declined', 'expired', 'void']),
+});
+
+export const catalogProductSchema = productSchema.extend({
+  id: z.string().trim().min(1).max(80),
 });
 
 export const heroSchema = z.object({
