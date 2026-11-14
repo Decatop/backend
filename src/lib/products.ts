@@ -1,4 +1,18 @@
 export type ProductKind = 'sheet' | 'strip' | 'roll';
+export type ProductMediaCategory = 'product' | 'installation' | 'customer';
+
+export interface ProductGalleryImage {
+  url: string;
+  publicId: string | null;
+  alt: string;
+  category: ProductMediaCategory;
+  caption: string;
+}
+
+export interface ProductSpecification {
+  name: string;
+  value: string;
+}
 
 export interface ProductRecord {
   id: string;
@@ -16,6 +30,9 @@ export interface ProductRecord {
   imageUrl: string | null;
   imagePublicId: string | null;
   imageAlt: string;
+  galleryImages: ProductGalleryImage[];
+  installationVideos: string[];
+  specifications: ProductSpecification[];
   description: string;
   active: boolean;
   featured: boolean;
@@ -31,6 +48,56 @@ function numberValue(value: unknown, field: string): number {
 
 function nullableText(value: unknown): string | null {
   return typeof value === 'string' && value.length ? value : null;
+}
+
+function jsonArray(value: unknown, field: string): unknown[] {
+  const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+  if (parsed === undefined || parsed === null) return [];
+  if (!Array.isArray(parsed)) throw new Error(`Invalid product ${field} in database.`);
+  return parsed;
+}
+
+function mapGalleryImages(value: unknown): ProductGalleryImage[] {
+  return jsonArray(value, 'gallery images').map((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new Error('Invalid product gallery image in database.');
+    }
+    const image = item as Record<string, unknown>;
+    const category = image.category ?? 'product';
+    if (
+      typeof image.url !== 'string' ||
+      (category !== 'product' && category !== 'installation' && category !== 'customer')
+    ) {
+      throw new Error('Invalid product gallery image in database.');
+    }
+    return {
+      url: image.url,
+      publicId: nullableText(image.publicId),
+      alt: typeof image.alt === 'string' ? image.alt : '',
+      category,
+      caption: typeof image.caption === 'string' ? image.caption : '',
+    };
+  });
+}
+
+function mapSpecifications(value: unknown): ProductSpecification[] {
+  return jsonArray(value, 'specifications').map((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new Error('Invalid product specification in database.');
+    }
+    const specification = item as Record<string, unknown>;
+    if (typeof specification.name !== 'string' || typeof specification.value !== 'string') {
+      throw new Error('Invalid product specification in database.');
+    }
+    return { name: specification.name, value: specification.value };
+  });
+}
+
+function mapInstallationVideos(value: unknown): string[] {
+  return jsonArray(value, 'installation videos').map((item) => {
+    if (typeof item !== 'string') throw new Error('Invalid product installation video in database.');
+    return item;
+  });
 }
 
 export function mapProductRecord(row: Record<string, unknown>): ProductRecord {
@@ -58,6 +125,9 @@ export function mapProductRecord(row: Record<string, unknown>): ProductRecord {
     imageUrl: nullableText(row.image_url),
     imagePublicId: nullableText(row.image_public_id),
     imageAlt: typeof row.image_alt === 'string' ? row.image_alt : '',
+    galleryImages: mapGalleryImages(row.gallery_images),
+    installationVideos: mapInstallationVideos(row.installation_videos),
+    specifications: mapSpecifications(row.specifications),
     description: typeof row.description === 'string' ? row.description : '',
     active: row.active === true,
     featured: row.featured === true,
@@ -68,7 +138,9 @@ export function mapProductRecord(row: Record<string, unknown>): ProductRecord {
 
 export function publicProduct(
   product: ProductRecord,
-): Omit<ProductRecord, 'imagePublicId' | 'updatedAt'> {
+): Omit<ProductRecord, 'imagePublicId' | 'updatedAt' | 'galleryImages'> & {
+  galleryImages: Omit<ProductGalleryImage, 'publicId'>[];
+} {
   return {
     id: product.id,
     name: product.name,
@@ -84,6 +156,14 @@ export function publicProduct(
     guide: product.guide,
     imageUrl: product.imageUrl,
     imageAlt: product.imageAlt,
+    galleryImages: product.galleryImages.map(({ url, alt, category, caption }) => ({
+      url,
+      alt,
+      category,
+      caption,
+    })),
+    installationVideos: product.installationVideos,
+    specifications: product.specifications,
     description: product.description,
     active: product.active,
     featured: product.featured,

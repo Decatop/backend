@@ -73,6 +73,22 @@ router.get(
   }),
 );
 
+router.get(
+  '/products/:id',
+  wrap(async (req, res) => {
+    const rows = await sql`
+      SELECT * FROM public.products
+      WHERE id = ${req.params.id} AND active = true
+      LIMIT 1
+    `;
+    if (!rows.length) {
+      res.status(404).json({ error: 'Product not found' });
+      return;
+    }
+    res.json(publicProduct(mapProductRecord(rows[0])));
+  }),
+);
+
 // GET /api/public/articles?page=1&limit=9&category=slug&featured=true
 router.get(
   '/articles',

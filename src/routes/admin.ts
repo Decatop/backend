@@ -53,6 +53,24 @@ async function assertBillingCustomerExists(customerId: string | null): Promise<v
   if (!rows.length) throw new HttpError(400, 'The selected customer no longer exists. Choose another customer.');
 }
 
+function productImagePublicIds(row: Record<string, unknown>): Set<string> {
+  const publicIds = new Set<string>();
+  if (typeof row.image_public_id === 'string') publicIds.add(row.image_public_id);
+
+  const gallery = typeof row.gallery_images === 'string'
+    ? JSON.parse(row.gallery_images)
+    : row.gallery_images;
+  if (gallery === undefined || gallery === null) return publicIds;
+  if (!Array.isArray(gallery)) throw new Error('Invalid product gallery images in database.');
+
+  for (const image of gallery) {
+    if (image && typeof image === 'object' && typeof image.publicId === 'string') {
+      publicIds.add(image.publicId);
+    }
+  }
+  return publicIds;
+}
+
 // ---------------------------------------------------------------------
 // Media (Cloudinary)
 // ---------------------------------------------------------------------
@@ -319,13 +337,18 @@ router.post(
     const inserted = await sql`
       INSERT INTO public.products (
         id, name, size, width_m, length_m, kind, price, unit_name, material, origin,
-        thickness_mm, guide, image_url, image_public_id, image_alt, description,
+        thickness_mm, guide, image_url, image_public_id, image_alt, gallery_images,
+        installation_videos, specifications, description,
         active, featured, sort_order
       ) VALUES (
         ${id}, ${body.name}, ${body.size}, ${body.width}, ${body.length}, ${body.kind},
         ${body.price ?? null}, ${body.unitName}, ${body.material ?? null}, ${body.origin ?? null},
         ${body.thicknessMm ?? null}, ${body.guide ?? null}, ${body.imageUrl ?? null},
-        ${body.imagePublicId ?? null}, ${body.imageAlt}, ${body.description},
+        ${body.imagePublicId ?? null}, ${body.imageAlt},
+        ${JSON.stringify(body.galleryImages)}::jsonb,
+        ${JSON.stringify(body.installationVideos)}::jsonb,
+        ${JSON.stringify(body.specifications)}::jsonb,
+        ${body.description},
         ${body.active}, ${body.featured}, ${body.sortOrder}
       )
       ON CONFLICT (id) DO NOTHING
@@ -346,7 +369,7 @@ router.put(
   wrap(async (req, res) => {
     const body = productSchema.parse(req.body);
     const existingRows = await sql`
-      SELECT active FROM public.products
+      SELECT active, image_public_id, gallery_images FROM public.products
       WHERE id = ${req.params.id}
       LIMIT 1
     `;
@@ -382,6 +405,9 @@ router.put(
         image_url = ${body.imageUrl ?? null},
         image_public_id = ${body.imagePublicId ?? null},
         image_alt = ${body.imageAlt},
+        gallery_images = ${JSON.stringify(body.galleryImages)}::jsonb,
+        installation_videos = ${JSON.stringify(body.installationVideos)}::jsonb,
+        specifications = ${JSON.stringify(body.specifications)}::jsonb,
         description = ${body.description},
         active = ${body.active},
         featured = ${body.featured},
@@ -394,6 +420,13 @@ router.put(
       res.status(404).json({ error: 'Product not found' });
       return;
     }
+    const retainedPublicIds = new Set<string>(
+      body.galleryImages.flatMap((image) => image.publicId ? [image.publicId] : []),
+    );
+    if (body.imagePublicId) retainedPublicIds.add(body.imagePublicId);
+    for (const publicId of productImagePublicIds(existingRows[0])) {
+      if (!retainedPublicIds.has(publicId)) await destroyAsset(publicId);
+    }
     res.json(mapProductRecord(updated[0]));
   }),
 );
@@ -402,7 +435,7 @@ router.delete(
   '/products/:id',
   wrap(async (req, res) => {
     const existingRows = await sql`
-      SELECT active, image_public_id FROM public.products
+      SELECT active, image_public_id, gallery_images FROM public.products
       WHERE id = ${req.params.id}
       LIMIT 1
     `;
@@ -423,7 +456,7 @@ router.delete(
       }
     }
 
-    if (existing.image_public_id) await destroyAsset(String(existing.image_public_id));
+    for (const publicId of productImagePublicIds(existing)) await destroyAsset(publicId);
     await sql`DELETE FROM public.products WHERE id = ${req.params.id}`;
     res.json({ ok: true });
   }),

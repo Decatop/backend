@@ -43,6 +43,42 @@ export const articleSchema = z.object({
   category_ids: z.array(z.string().uuid()).optional().default([]),
 });
 
+const productGalleryImageSchema = z.object({
+  url: z.string().url().refine((value) => {
+    try {
+      return new URL(value).protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, 'Product images must use HTTPS.'),
+  publicId: optionalString,
+  alt: z.string().max(200).optional().default(''),
+  category: z.enum(['product', 'installation', 'customer']).optional().default('product'),
+  caption: z.string().max(300).optional().default(''),
+});
+
+const productSpecificationSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  value: z.string().trim().min(1).max(300),
+});
+
+const productInstallationVideoSchema = z.string().url().refine((value) => {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && [
+      'youtube.com',
+      'www.youtube.com',
+      'm.youtube.com',
+      'youtu.be',
+      'vimeo.com',
+      'www.vimeo.com',
+      'player.vimeo.com',
+    ].includes(url.hostname);
+  } catch {
+    return false;
+  }
+}, 'Use a secure YouTube or Vimeo video URL.');
+
 export const productSchema = z.object({
   name: z.string().trim().min(1).max(160),
   size: z.string().trim().min(1).max(100),
@@ -58,7 +94,10 @@ export const productSchema = z.object({
   imageUrl: optionalUrl,
   imagePublicId: optionalString,
   imageAlt: z.string().max(200).optional().default(''),
-  description: z.string().max(500).optional().default(''),
+  galleryImages: z.array(productGalleryImageSchema).max(24).optional().default([]),
+  installationVideos: z.array(productInstallationVideoSchema).max(12).optional().default([]),
+  specifications: z.array(productSpecificationSchema).max(30).optional().default([]),
+  description: z.string().max(3000).optional().default(''),
   active: z.boolean().optional().default(true),
   featured: z.boolean().optional().default(false),
   sortOrder: z.coerce.number().int().min(0).optional().default(0),
