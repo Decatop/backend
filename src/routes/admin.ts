@@ -949,6 +949,7 @@ router.put(
         default_hero_color = ${body.default_hero_color},
         phone = ${body.phone},
         whatsapp = ${body.whatsapp},
+        whatsapp_greeting = ${body.whatsapp_greeting ?? ''},
         email = ${body.email},
         address = ${body.address},
         city = ${body.city},
