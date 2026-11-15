@@ -20,11 +20,11 @@ async function fetchFromSupabase(supabaseUrl: string, serviceKey: string, table:
 async function main() {
   const args = process.argv.slice(2);
   const supabaseUrl =
-    args[0] || process.env.SUPABASE_URL || 'https://bbdsjtamezbdefdegnyt.supabase.co';
-  const serviceKey =
-    args[1] ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJiZHNqdGFtZXpiZGVmZGVnbnl0Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc4MjUzMjcxMywiZXhwIjoyMDk4MTA4NzEzfQ.VmpR111uwo4R3xB5jgNmEkCHHXR7MwwM-WjfDspqFvM';
+    args[0] || process.env.SUPABASE_URL;
+  const serviceKey = args[1] || process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!supabaseUrl) throw new Error('Provide SUPABASE_URL or pass the URL as the first argument.');
+  if (!serviceKey) throw new Error('Provide SUPABASE_SERVICE_ROLE_KEY or pass it as the second argument.');
 
   console.log('🚀 Migrating data from Supabase to Neon Database...');
   console.log(`Supabase URL: ${supabaseUrl}`);

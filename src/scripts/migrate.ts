@@ -1,7 +1,6 @@
 import fs from 'fs';
 import path from 'path';
 import { sql } from '../lib/db';
-import { catalogProductSchema } from '../validation/schemas';
 
 function splitSqlStatements(sqlText: string): string[] {
   const statements: string[] = [];
@@ -67,7 +66,7 @@ function splitSqlStatements(sqlText: string): string[] {
 async function main() {
   console.log('Applying database schema to Neon Database...');
 
-  const schemaPath = path.resolve(__dirname, '../../../database/schema.sql');
+  const schemaPath = path.resolve(__dirname, '../../database/schema.sql');
   if (!fs.existsSync(schemaPath)) {
     throw new Error(`schema.sql file not found at ${schemaPath}`);
   }
@@ -87,32 +86,6 @@ async function main() {
     }
   }
 
-  const catalogPath = path.resolve(__dirname, '../../../users/src/data/surface-products.json');
-  if (!fs.existsSync(catalogPath)) {
-    throw new Error(`Product catalog not found at ${catalogPath}`);
-  }
-  const catalog = catalogProductSchema
-    .array()
-    .parse(JSON.parse(fs.readFileSync(catalogPath, 'utf8')));
-
-  for (const [index, product] of catalog.entries()) {
-    await sql`
-      INSERT INTO public.products (
-        id, name, size, width_m, length_m, kind, price, unit_name, material, origin,
-        thickness_mm, guide, image_url, image_public_id, image_alt, description,
-        active, featured, sort_order
-      ) VALUES (
-        ${product.id}, ${product.name}, ${product.size}, ${product.width}, ${product.length},
-        ${product.kind}, ${product.price ?? null}, ${product.unitName}, ${product.material ?? null},
-        ${product.origin ?? null}, ${product.thicknessMm ?? null}, ${product.guide ?? null},
-        ${product.imageUrl ?? null}, ${product.imagePublicId ?? null}, ${product.imageAlt},
-        ${product.description}, ${product.active}, ${product.featured}, ${index}
-      )
-      ON CONFLICT (id) DO NOTHING
-    `;
-  }
-
-  console.log(`✅ Seeded ${catalog.length} initial catalog products (existing admin edits preserved).`);
   console.log(`✅ Database schema & tables migrated successfully!`);
 }
 
