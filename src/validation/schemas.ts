@@ -21,6 +21,15 @@ const optionalNumber = z.preprocess((val) => {
   return isNaN(num) ? val : num;
 }, z.number().nullable().optional());
 
+const optionalPositiveDimension = z.preprocess(
+  (value) => {
+    if (value === '' || value === null || value === undefined) return null;
+    const number = Number(value);
+    return Number.isNaN(number) ? value : number;
+  },
+  z.number().positive().max(1000).nullable().optional(),
+);
+
 const optionalProductText = (max: number) =>
   z.preprocess(
     (val) => (typeof val === 'string' && val.trim() === '' ? null : val),
@@ -82,8 +91,9 @@ const productInstallationVideoSchema = z.string().url().refine((value) => {
 export const productSchema = z.object({
   name: z.string().trim().min(1).max(160),
   size: z.string().trim().min(1).max(100),
-  width: z.coerce.number().positive().max(1000),
-  length: z.coerce.number().positive().max(1000),
+  width: optionalPositiveDimension,
+  length: optionalPositiveDimension,
+  calculatorEnabled: z.boolean().optional().default(true),
   kind: z.enum(['sheet', 'strip', 'roll']),
   price: optionalNumber.refine((value) => value === undefined || value === null || value >= 0),
   unitName: z.string().trim().min(1).max(40),
@@ -101,6 +111,13 @@ export const productSchema = z.object({
   active: z.boolean().optional().default(true),
   featured: z.boolean().optional().default(false),
   sortOrder: z.coerce.number().int().min(0).optional().default(0),
+}).superRefine((product, context) => {
+  if (product.calculatorEnabled && product.width == null) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['width'], message: 'Width is required for calculator products.' });
+  }
+  if (product.calculatorEnabled && product.length == null) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['length'], message: 'Length is required for calculator products.' });
+  }
 });
 
 const dateOnly = z
@@ -223,9 +240,9 @@ export const billingStatusSchema = z.object({
   status: z.enum(['sent', 'accepted', 'declined', 'expired', 'void']),
 });
 
-export const catalogProductSchema = productSchema.extend({
+export const catalogProductSchema = productSchema.and(z.object({
   id: z.string().trim().min(1).max(80),
-});
+}));
 
 export const heroSchema = z.object({
   heading: z.string().min(1).max(200),

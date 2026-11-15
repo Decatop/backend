@@ -126,9 +126,10 @@ CREATE TABLE IF NOT EXISTS public.products (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   size TEXT NOT NULL,
-  width_m NUMERIC(10, 4) NOT NULL CHECK (width_m > 0),
-  length_m NUMERIC(10, 4) NOT NULL CHECK (length_m > 0),
+  width_m NUMERIC(10, 4) CHECK (width_m IS NULL OR width_m > 0),
+  length_m NUMERIC(10, 4) CHECK (length_m IS NULL OR length_m > 0),
   kind TEXT NOT NULL CHECK (kind IN ('sheet', 'strip', 'roll')),
+  calculator_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   price NUMERIC(14, 2) CHECK (price IS NULL OR price >= 0),
   unit_name TEXT NOT NULL,
   material TEXT,
@@ -148,6 +149,10 @@ CREATE TABLE IF NOT EXISTS public.products (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.products ALTER COLUMN width_m DROP NOT NULL;
+ALTER TABLE public.products ALTER COLUMN length_m DROP NOT NULL;
+ALTER TABLE public.products ADD COLUMN IF NOT EXISTS calculator_enabled BOOLEAN NOT NULL DEFAULT TRUE;
 
 CREATE TABLE IF NOT EXISTS public.billing_customers (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

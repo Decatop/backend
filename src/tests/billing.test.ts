@@ -146,7 +146,7 @@ describe('createCompanySnapshot', () => {
   it('captures branding, address and contact details for a new document', () => {
     expect(
       createCompanySnapshot({
-        business_name: 'Nasuru Interiors',
+        business_name: 'Decatop Global Roofing System',
         logo_url: 'https://res.cloudinary.com/example/logo.png',
         phone: '+234 800 000 0000',
         whatsapp: '2348000000000',
@@ -157,7 +157,7 @@ describe('createCompanySnapshot', () => {
         country: 'Nigeria',
       }),
     ).toEqual({
-      businessName: 'Nasuru Interiors',
+      businessName: 'Decatop Global Roofing System',
       logoUrl: 'https://res.cloudinary.com/example/logo.png',
       phone: '+234 800 000 0000',
       whatsapp: '2348000000000',

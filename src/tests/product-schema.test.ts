@@ -30,6 +30,19 @@ describe('productSchema', () => {
     expect(() => productSchema.parse({ ...validProduct, thicknessMm: 0 })).toThrow();
   });
 
+  it('allows products without dimensions only when excluded from the calculator', () => {
+    const roofingProduct = productSchema.parse({
+      ...validProduct,
+      width: null,
+      length: null,
+      calculatorEnabled: false,
+    });
+
+    expect(roofingProduct.calculatorEnabled).toBe(false);
+    expect(roofingProduct.width).toBeNull();
+    expect(() => productSchema.parse({ ...validProduct, width: null, length: null })).toThrow();
+  });
+
   it('accepts product, installation, and customer gallery images with specifications and video links', () => {
     const product = productSchema.parse({
       ...validProduct,

@@ -191,7 +191,7 @@ router.post(
       ) VALUES (
         ${body.title}, ${slug}, ${body.excerpt}, ${content}, ${body.cover_image_url ?? null},
         ${body.cover_public_id ?? null}, ${body.meta_title}, ${body.meta_description},
-        ${body.keywords}, ${body.status}, ${body.featured}, ${body.author || 'Nasuru Interiors'},
+        ${body.keywords}, ${body.status}, ${body.featured}, ${body.author || 'Decatop Global Roofing System'},
         ${readingMinutes}, ${publishedAt}
       )
       RETURNING *
@@ -245,7 +245,7 @@ router.put(
         keywords = ${body.keywords},
         status = ${body.status},
         featured = ${body.featured},
-        author = ${body.author || 'Nasuru Interiors'},
+        author = ${body.author || 'Decatop Global Roofing System'},
         reading_minutes = ${estimateReadingMinutes(content)},
         published_at = ${publishedAt},
         updated_at = NOW()
@@ -336,12 +336,12 @@ router.post(
 
     const inserted = await sql`
       INSERT INTO public.products (
-        id, name, size, width_m, length_m, kind, price, unit_name, material, origin,
+        id, name, size, width_m, length_m, kind, calculator_enabled, price, unit_name, material, origin,
         thickness_mm, guide, image_url, image_public_id, image_alt, gallery_images,
         installation_videos, specifications, description,
         active, featured, sort_order
       ) VALUES (
-        ${id}, ${body.name}, ${body.size}, ${body.width}, ${body.length}, ${body.kind},
+        ${id}, ${body.name}, ${body.size}, ${body.width ?? null}, ${body.length ?? null}, ${body.kind}, ${body.calculatorEnabled},
         ${body.price ?? null}, ${body.unitName}, ${body.material ?? null}, ${body.origin ?? null},
         ${body.thicknessMm ?? null}, ${body.guide ?? null}, ${body.imageUrl ?? null},
         ${body.imagePublicId ?? null}, ${body.imageAlt},
@@ -396,6 +396,7 @@ router.put(
         width_m = ${body.width},
         length_m = ${body.length},
         kind = ${body.kind},
+        calculator_enabled = ${body.calculatorEnabled},
         price = ${body.price ?? null},
         unit_name = ${body.unitName},
         material = ${body.material ?? null},

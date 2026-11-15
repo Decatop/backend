@@ -18,9 +18,10 @@ export interface ProductRecord {
   id: string;
   name: string;
   size: string;
-  width: number;
-  length: number;
+  width: number | null;
+  length: number | null;
   kind: ProductKind;
+  calculatorEnabled: boolean;
   price: number | null;
   unitName: string;
   material: string | null;
@@ -44,6 +45,10 @@ function numberValue(value: unknown, field: string): number {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) throw new Error(`Invalid product ${field} in database.`);
   return parsed;
+}
+
+function nullableNumberValue(value: unknown, field: string): number | null {
+  return value === null || value === undefined ? null : numberValue(value, field);
 }
 
 function nullableText(value: unknown): string | null {
@@ -110,9 +115,10 @@ export function mapProductRecord(row: Record<string, unknown>): ProductRecord {
     id: String(row.id),
     name: String(row.name),
     size: String(row.size),
-    width: numberValue(row.width_m, 'width'),
-    length: numberValue(row.length_m, 'length'),
+    width: nullableNumberValue(row.width_m, 'width'),
+    length: nullableNumberValue(row.length_m, 'length'),
     kind,
+    calculatorEnabled: row.calculator_enabled !== false,
     price: row.price === null || row.price === undefined ? null : numberValue(row.price, 'price'),
     unitName: String(row.unit_name),
     material: nullableText(row.material),
@@ -148,6 +154,7 @@ export function publicProduct(
     width: product.width,
     length: product.length,
     kind: product.kind,
+    calculatorEnabled: product.calculatorEnabled,
     price: product.price,
     unitName: product.unitName,
     material: product.material,
