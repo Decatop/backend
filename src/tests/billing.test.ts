@@ -11,7 +11,7 @@ const invoice = {
   documentType: 'invoice',
   clientName: 'Example Client',
   issueDate: '2026-11-14',
-  lineItems: [{ description: 'Wall panels', quantity: 2, unit: 'panel', unitPrice: 1250 }],
+  lineItems: [{ description: 'Roofing sheets', quantity: 2, unit: 'm2', unitPrice: 1250 }],
 };
 
 describe('billingDocumentSchema', () => {
@@ -146,7 +146,7 @@ describe('createCompanySnapshot', () => {
   it('captures branding, address and contact details for a new document', () => {
     expect(
       createCompanySnapshot({
-        business_name: 'Decatop Global Roofing System',
+        business_name: 'Deca Top Global Roofing System',
         logo_url: 'https://res.cloudinary.com/example/logo.png',
         phone: '+234 800 000 0000',
         whatsapp: '2348000000000',
@@ -157,7 +157,7 @@ describe('createCompanySnapshot', () => {
         country: 'Nigeria',
       }),
     ).toEqual({
-      businessName: 'Decatop Global Roofing System',
+      businessName: 'Deca Top Global Roofing System',
       logoUrl: 'https://res.cloudinary.com/example/logo.png',
       phone: '+234 800 000 0000',
       whatsapp: '2348000000000',
@@ -182,9 +182,9 @@ describe('mapBillingDocument', () => {
       line_items: [
         {
           productId: 'uv-marble-8x4',
-          description: 'PVC/UV marble sheet',
+          description: 'Stone-coated roofing',
           quantity: 1,
-          unit: 'sheet',
+          unit: 'm2',
           unitPrice: 30000,
           lineTotal: 30000,
         },

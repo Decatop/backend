@@ -1,8 +1,8 @@
 {
-  "name": "nasuru-interiors-backend",
+  "name": "deca-top-backend",
   "version": "1.0.0",
   "private": true,
-  "description": "Decatop Global Roofing System — API (Express + Neon Database + Cloudinary)",
+  "description": "Deca Top Global Roofing System — API (Express + Neon Database + Cloudinary)",
   "main": "dist/src/server.js",
   "engines": {
     "node": ">=18.18"

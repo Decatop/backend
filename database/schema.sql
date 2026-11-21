@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 
 CREATE TABLE IF NOT EXISTS public.site_settings (
   id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-  business_name TEXT NOT NULL DEFAULT 'Decatop Global Roofing System',
+  business_name TEXT NOT NULL DEFAULT 'Deca Top Global Roofing System',
   tagline TEXT NOT NULL DEFAULT '',
   logo_url TEXT,
   logo_public_id TEXT,
@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS public.site_settings (
 
 CREATE TABLE IF NOT EXISTS public.hero_settings (
   id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-  heading TEXT NOT NULL DEFAULT 'Decatop Global Roofing System',
+  heading TEXT NOT NULL DEFAULT 'Deca Top Global Roofing System',
   subheading TEXT NOT NULL DEFAULT '',
   cta_label TEXT NOT NULL DEFAULT '',
   cta_href TEXT NOT NULL DEFAULT '',
@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS public.hero_settings (
 
 CREATE TABLE IF NOT EXISTS public.about_content (
   id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-  headline TEXT NOT NULL DEFAULT 'Decatop Global Roofing System',
+  headline TEXT NOT NULL DEFAULT 'Deca Top Global Roofing System',
   subheading TEXT NOT NULL DEFAULT '',
   body_html TEXT NOT NULL DEFAULT '',
   image_url TEXT,
@@ -109,7 +109,7 @@ CREATE TABLE IF NOT EXISTS public.articles (
   keywords TEXT[] NOT NULL DEFAULT '{}',
   status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published')),
   featured BOOLEAN NOT NULL DEFAULT FALSE,
-  author TEXT NOT NULL DEFAULT 'Decatop Global Roofing System',
+  author TEXT NOT NULL DEFAULT 'Deca Top Global Roofing System',
   reading_minutes INTEGER NOT NULL DEFAULT 3 CHECK (reading_minutes > 0),
   published_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -321,15 +321,15 @@ CREATE TRIGGER webhook_endpoints_set_updated_at BEFORE UPDATE ON public.webhook_
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 INSERT INTO public.site_settings (id, business_name)
-VALUES (1, 'Decatop Global Roofing System')
+VALUES (1, 'Deca Top Global Roofing System')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.hero_settings (id, heading)
-VALUES (1, 'Decatop Global Roofing System')
+VALUES (1, 'Deca Top Global Roofing System')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.about_content (id, headline)
-VALUES (1, 'Decatop Global Roofing System')
+VALUES (1, 'Deca Top Global Roofing System')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.billing_settings (id)

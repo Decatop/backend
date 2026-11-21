@@ -209,7 +209,7 @@ export function createCompanySnapshot(row: Record<string, unknown> | undefined):
     .join(', ');
 
   return {
-    businessName: text(row?.business_name).trim() || 'Decatop Global Roofing System',
+    businessName: text(row?.business_name).trim() || 'Deca Top Global Roofing System',
     logoUrl: text(row?.logo_url).trim() || null,
     phone: text(row?.phone).trim(),
     whatsapp: text(row?.whatsapp).trim(),
@@ -311,7 +311,7 @@ export function mapBillingDocument(
     amountPaid,
     balanceDue: Math.max(0, totalAmount - amountPaid),
     company: {
-      businessName: text(companyData.businessName) || 'Decatop Global Roofing System',
+      businessName: text(companyData.businessName) || 'Deca Top Global Roofing System',
       logoUrl: typeof companyData.logoUrl === 'string' ? companyData.logoUrl : null,
       phone: text(companyData.phone),
       whatsapp: text(companyData.whatsapp),

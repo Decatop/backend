@@ -3,8 +3,8 @@ import { productSchema } from '../validation/schemas';
 import { mapProductRecord, publicProduct } from '../lib/products';
 
 const validProduct = {
-  name: 'PVC/UV marble sheet',
-  size: '4ft x 8ft',
+  name: 'Stone-coated roof tile',
+  size: '0.45 mm | Low Gauge',
   width: 1.2192,
   length: 2.4384,
   kind: 'sheet',
@@ -49,7 +49,7 @@ describe('productSchema', () => {
       galleryImages: [{
         url: 'https://res.cloudinary.com/example/image/upload/product.jpg',
         publicId: 'products/product',
-        alt: 'Installed marble sheet',
+        alt: 'Installed stone-coated roof tile',
         category: 'customer',
         caption: 'Customer living-room installation',
       }],
@@ -85,9 +85,9 @@ describe('productSchema', () => {
 
 describe('product record mapping', () => {
   const legacyRecord = {
-    id: 'uv-marble-8x4',
-    name: 'PVC/UV marble sheet',
-    size: '4ft x 8ft',
+    id: 'stone-coated-classic-low-045-all-colors',
+    name: 'Stone-coated roof tile',
+    size: '0.45 mm | Low Gauge',
     width_m: 1.2192,
     length_m: 2.4384,
     kind: 'sheet',
@@ -107,7 +107,7 @@ describe('product record mapping', () => {
       gallery_images: [{
         url: 'https://res.cloudinary.com/example/image/upload/product.jpg',
         publicId: 'products/product',
-        alt: 'Marble sheet',
+        alt: 'Stone-coated roof tile',
         category: 'product',
         caption: '',
       }],
@@ -119,7 +119,7 @@ describe('product record mapping', () => {
     expect(mapProductRecord(legacyRecord).galleryImages).toEqual([]);
     expect(publicRecord.galleryImages[0]).toEqual({
       url: 'https://res.cloudinary.com/example/image/upload/product.jpg',
-      alt: 'Marble sheet',
+      alt: 'Stone-coated roof tile',
       category: 'product',
       caption: '',
     });

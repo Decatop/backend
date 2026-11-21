@@ -191,7 +191,7 @@ router.post(
       ) VALUES (
         ${body.title}, ${slug}, ${body.excerpt}, ${content}, ${body.cover_image_url ?? null},
         ${body.cover_public_id ?? null}, ${body.meta_title}, ${body.meta_description},
-        ${body.keywords}, ${body.status}, ${body.featured}, ${body.author || 'Decatop Global Roofing System'},
+        ${body.keywords}, ${body.status}, ${body.featured}, ${body.author || 'Deca Top Global Roofing System'},
         ${readingMinutes}, ${publishedAt}
       )
       RETURNING *
@@ -245,7 +245,7 @@ router.put(
         keywords = ${body.keywords},
         status = ${body.status},
         featured = ${body.featured},
-        author = ${body.author || 'Decatop Global Roofing System'},
+        author = ${body.author || 'Deca Top Global Roofing System'},
         reading_minutes = ${estimateReadingMinutes(content)},
         published_at = ${publishedAt},
         updated_at = NOW()
